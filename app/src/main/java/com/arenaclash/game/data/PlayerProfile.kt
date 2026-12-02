@@ -1,0 +1,80 @@
+package com.arenaclash.game.data
+
+import android.content.Context
+import org.json.JSONObject
+
+class PlayerProfile private constructor(
+    var gold: Int,
+    var selectedClassId: String,
+    private val upgrades: MutableMap<String, Int>
+) {
+    fun upgradeKey(classId: String, slot: EquipSlot): String = "$classId:${slot.name}"
+
+    fun upgradeLevel(classId: String, slot: EquipSlot): Int = upgrades[upgradeKey(classId, slot)] ?: 0
+
+    fun setUpgradeLevel(classId: String, slot: EquipSlot, level: Int) {
+        upgrades[upgradeKey(classId, slot)] = level.coerceIn(0, Equipment.MAX_LEVEL)
+    }
+
+    fun canUpgrade(classId: String, slot: EquipSlot): Boolean {
+        val level = upgradeLevel(classId, slot)
+        return level < Equipment.MAX_LEVEL && gold >= Equipment.upgradeCost(level)
+    }
+
+    fun buyUpgrade(classId: String, slot: EquipSlot): Boolean {
+        if (!canUpgrade(classId, slot)) return false
+        val level = upgradeLevel(classId, slot)
+        gold -= Equipment.upgradeCost(level)
+        setUpgradeLevel(classId, slot, level + 1)
+        return true
+    }
+
+    fun addGold(amount: Int) {
+        gold = (gold + amount).coerceAtLeast(0)
+    }
+
+    fun selectedClass(): GameClass = ClassRegistry.byId(selectedClassId)
+
+    fun toJson(): String {
+        val obj = JSONObject()
+        obj.put("gold", gold)
+        obj.put("selectedClassId", selectedClassId)
+        val up = JSONObject()
+        for ((key, value) in upgrades) up.put(key, value)
+        obj.put("upgrades", up)
+        return obj.toString()
+    }
+
+    companion object {
+        fun fromJson(text: String): PlayerProfile {
+            val obj = JSONObject(text)
+            val upgrades = LinkedHashMap<String, Int>()
+            val up = obj.optJSONObject("upgrades") ?: JSONObject()
+            for (key in up.keys()) upgrades[key] = up.optInt(key, 0)
+            return PlayerProfile(
+                gold = obj.optInt("gold", 0),
+                selectedClassId = obj.optString("selectedClassId", ClassRegistry.default().id),
+                upgrades = upgrades
+            )
+        }
+
+        fun fresh(): PlayerProfile =
+            PlayerProfile(gold = 150, selectedClassId = ClassRegistry.default().id, upgrades = LinkedHashMap())
+    }
+}
+
+object SaveState {
+    private const val PREFS_NAME = "arena_clash_save"
+    private const val KEY_PROFILE = "profile"
+
+    fun load(context: Context): PlayerProfile {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val text = prefs.getString(KEY_PROFILE, null) ?: return PlayerProfile.fresh()
+        return runCatching { PlayerProfile.fromJson(text) }.getOrDefault(PlayerProfile.fresh())
+    }
+
+    fun save(context: Context, profile: PlayerProfile) {
+        val prefs = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        prefs.edit().putString(KEY_PROFILE, profile.toJson()).apply()
+    }
+}
