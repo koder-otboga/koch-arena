@@ -274,10 +274,7 @@ class GameView(
         val viewH = height.toFloat()
 
         if (joystick.baseX == 0f) {
-            joystick.baseX = 190f
-            joystick.baseY = viewH - 190f
-            joystick.knobX = joystick.baseX
-            joystick.knobY = joystick.baseY
+            joystick.reposition(190f, viewH - 190f)
         }
 
         canvas.drawCircle(joystick.baseX, joystick.baseY, joystick.baseRadius, joystickPaint)

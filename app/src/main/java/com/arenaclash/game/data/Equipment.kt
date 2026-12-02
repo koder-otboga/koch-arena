@@ -1,7 +1,5 @@
 package com.arenaclash.game.data
 
-import kotlin.math.roundToInt
-
 enum class EquipSlot(val title: String) {
     WEAPON("Оружие"),
     ARMOR("Броня")
@@ -36,5 +34,5 @@ object Equipment {
     const val REWARD_FOR_LOSS = 30
     const val REWARD_FOR_DRAW = 60
 
-    fun formatCost(cost: Int): String = "${cost.roundToInt()} зол."
+    fun formatCost(cost: Int): String = "$cost зол."
 }

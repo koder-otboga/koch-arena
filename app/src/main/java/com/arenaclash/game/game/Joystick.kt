@@ -33,6 +33,12 @@ class Joystick(
             return if (len > 1f) dy / len else 0f
         }
 
+    fun reposition(newBaseX: Float, newBaseY: Float) {
+        baseX = newBaseX
+        baseY = newBaseY
+        stop()
+    }
+
     fun start(pointerId: Int, x: Float, y: Float) {
         this.pointerId = pointerId
         drag(x, y)
