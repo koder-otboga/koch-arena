@@ -9,6 +9,7 @@ import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
 import com.arenaclash.game.data.AttackType
+import com.arenaclash.game.data.Boss
 import com.arenaclash.game.data.ClassRegistry
 import com.arenaclash.game.data.EquipmentStats
 import kotlin.math.min
@@ -20,6 +21,7 @@ class GameView(
     playerClassId: String,
     playerStats: EquipmentStats,
     enemyClassId: String,
+    private val boss: Boss? = null,
     onFinished: (BattleResult) -> Unit
 ) : SurfaceView(context), SurfaceHolder.Callback, Runnable {
 
@@ -30,7 +32,11 @@ class GameView(
         arenaWidth = ClassRegistry.ARENA_WIDTH,
         arenaHeight = ClassRegistry.ARENA_HEIGHT,
         player = Fighter.create(playerClass, playerStats, isPlayer = true),
-        enemy = Fighter.create(enemyClass, EquipmentStats(), isPlayer = false),
+        enemy = if (boss != null) {
+            Fighter.createBoss(boss, enemyClass)
+        } else {
+            Fighter.create(enemyClass, EquipmentStats(), isPlayer = false)
+        },
         obstacles = defaultObstacles(),
         battleDurationSeconds = 90f
     )
@@ -190,7 +196,7 @@ class GameView(
 
         drawProjectile(canvas)
 
-        drawFighter(canvas, world.enemy, "Соперник")
+        drawFighter(canvas, world.enemy, boss?.name ?: "Соперник")
         drawFighter(canvas, world.player, "Вы")
 
         canvas.restore()
@@ -217,7 +223,7 @@ class GameView(
             return
         }
 
-        paint.color = if (fighter.hitFlashLeft > 0f) flashPaint.color else fighter.gameClass.color
+        paint.color = if (fighter.hitFlashLeft > 0f) flashPaint.color else (fighter.colorOverride ?: fighter.gameClass.color)
         canvas.drawCircle(fighter.x, fighter.y, fighter.radius, paint)
 
         paint.color = if (fighter.hitFlashLeft > 0f) flashPaint.color else Color.BLACK
@@ -262,7 +268,7 @@ class GameView(
         hudTextPaint.textAlign = Paint.Align.LEFT
         canvas.drawText("Вы: ${world.player.hp}/${world.player.maxHp}", 24f, 48f, hudTextPaint)
         hudTextPaint.textAlign = Paint.Align.RIGHT
-        canvas.drawText("Соперник: ${world.enemy.hp}/${world.enemy.maxHp}", viewW - 24f, 48f, hudTextPaint)
+        canvas.drawText("${boss?.name ?: "Соперник"}: ${world.enemy.hp}/${world.enemy.maxHp}", viewW - 24f, 48f, hudTextPaint)
 
         hudTextPaint.textAlign = Paint.Align.CENTER
         val seconds = world.timeLeft.toInt()

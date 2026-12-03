@@ -1,5 +1,6 @@
 package com.arenaclash.game.game
 
+import com.arenaclash.game.data.Boss
 import com.arenaclash.game.data.EquipmentStats
 import com.arenaclash.game.data.GameClass
 import kotlin.math.hypot
@@ -11,7 +12,10 @@ class Fighter(
     var y: Float,
     val radius: Float,
     val maxHp: Int,
-    val damage: Int
+    val damage: Int,
+    val speed: Float,
+    val attackCooldownSec: Float,
+    val colorOverride: Int? = null
 ) {
     var hp = maxHp
         private set
@@ -52,6 +56,7 @@ class Fighter(
     companion object {
         const val HIT_FLASH_SECONDS = 0.15f
         const val RADIUS = 34f
+        private const val MIN_COOLDOWN_SEC = 0.15f
 
         fun create(gameClass: GameClass, stats: EquipmentStats, isPlayer: Boolean): Fighter {
             return Fighter(
@@ -61,7 +66,25 @@ class Fighter(
                 y = if (isPlayer) SpawnPoints.PLAYER_Y else SpawnPoints.ENEMY_Y,
                 radius = RADIUS,
                 maxHp = gameClass.maxHp + stats.hpBonus,
-                damage = gameClass.damage + stats.damageBonus
+                damage = gameClass.damage + stats.damageBonus,
+                speed = gameClass.speed + stats.speedBonus,
+                attackCooldownSec = ((gameClass.attackCooldownMs - stats.cooldownReductionMs) / 1000f)
+                    .coerceAtLeast(MIN_COOLDOWN_SEC)
+            )
+        }
+
+        fun createBoss(boss: Boss, gameClass: GameClass): Fighter {
+            return Fighter(
+                gameClass = gameClass,
+                isPlayer = false,
+                x = SpawnPoints.ENEMY_X,
+                y = SpawnPoints.ENEMY_Y,
+                radius = RADIUS * boss.radiusScale,
+                maxHp = (gameClass.maxHp * boss.hpMultiplier).toInt(),
+                damage = (gameClass.damage * boss.damageMultiplier).toInt(),
+                speed = gameClass.speed * boss.speedMultiplier,
+                attackCooldownSec = gameClass.attackCooldownMs / 1000f,
+                colorOverride = boss.color
             )
         }
     }

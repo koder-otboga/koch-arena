@@ -80,8 +80,8 @@ class GameWorld(
         if (len < 0.0001f) return
         val nx = dirX / len
         val ny = dirY / len
-        fighter.x += nx * fighter.gameClass.speed * dt
-        fighter.y += ny * fighter.gameClass.speed * dt
+        fighter.x += nx * fighter.speed * dt
+        fighter.y += ny * fighter.speed * dt
 
         fighter.x = fighter.x.coerceIn(fighter.radius, arenaWidth - fighter.radius)
         fighter.y = fighter.y.coerceIn(fighter.radius, arenaHeight - fighter.radius)
@@ -105,7 +105,7 @@ class GameWorld(
     }
 
     fun performAttack(attacker: Fighter, target: Fighter) {
-        attacker.attackCooldownLeft = attacker.gameClass.attackCooldownMs / 1000f
+        attacker.attackCooldownLeft = attacker.attackCooldownSec
         attacker.attackAnimLeft = attackAnimDuration
         when (attacker.gameClass.attackType) {
             AttackType.MELEE -> {

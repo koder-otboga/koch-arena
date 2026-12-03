@@ -1,12 +1,14 @@
 package com.arenaclash.game.data
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
 
 class PlayerProfile private constructor(
     var gold: Int,
     var selectedClassId: String,
-    private val upgrades: MutableMap<String, Int>
+    private val upgrades: MutableMap<String, Int>,
+    val defeatedBosses: MutableSet<String>
 ) {
     fun upgradeKey(classId: String, slot: EquipSlot): String = "$classId:${slot.name}"
 
@@ -33,6 +35,12 @@ class PlayerProfile private constructor(
         gold = (gold + amount).coerceAtLeast(0)
     }
 
+    fun hasDefeatedBoss(bossId: String): Boolean = bossId in defeatedBosses
+
+    fun defeatBoss(bossId: String) {
+        defeatedBosses.add(bossId)
+    }
+
     fun selectedClass(): GameClass = ClassRegistry.byId(selectedClassId)
 
     fun toJson(): String {
@@ -42,6 +50,9 @@ class PlayerProfile private constructor(
         val up = JSONObject()
         for ((key, value) in upgrades) up.put(key, value)
         obj.put("upgrades", up)
+        val bosses = JSONArray()
+        for (bossId in defeatedBosses) bosses.put(bossId)
+        obj.put("defeatedBosses", bosses)
         return obj.toString()
     }
 
@@ -51,15 +62,23 @@ class PlayerProfile private constructor(
             val upgrades = LinkedHashMap<String, Int>()
             val up = obj.optJSONObject("upgrades") ?: JSONObject()
             for (key in up.keys()) upgrades[key] = up.optInt(key, 0)
+            val bosses = LinkedHashSet<String>()
+            val bossesArray = obj.optJSONArray("defeatedBosses") ?: JSONArray()
+            for (i in 0 until bossesArray.length()) bosses.add(bossesArray.optString(i))
             return PlayerProfile(
                 gold = obj.optInt("gold", 0),
                 selectedClassId = obj.optString("selectedClassId", ClassRegistry.default().id),
-                upgrades = upgrades
+                upgrades = upgrades,
+                defeatedBosses = bosses
             )
         }
 
-        fun fresh(): PlayerProfile =
-            PlayerProfile(gold = 150, selectedClassId = ClassRegistry.default().id, upgrades = LinkedHashMap())
+        fun fresh(): PlayerProfile = PlayerProfile(
+            gold = 150,
+            selectedClassId = ClassRegistry.default().id,
+            upgrades = LinkedHashMap(),
+            defeatedBosses = LinkedHashSet()
+        )
     }
 }
 

@@ -2,6 +2,14 @@ package com.arenaclash.game.data
 
 enum class AttackType { MELEE, RANGED }
 
+enum class SpecialType { SPEED, ATTACK_SPEED, DAMAGE, HP }
+
+data class SpecialBonus(
+    val type: SpecialType,
+    val perLevel: Float,
+    val label: String
+)
+
 data class GameClass(
     val id: String,
     val name: String,
@@ -13,7 +21,8 @@ data class GameClass(
     val attackRange: Float,
     val attackCooldownMs: Int,
     val attackType: AttackType,
-    val projectileSpeed: Float = 0f
+    val projectileSpeed: Float = 0f,
+    val special: SpecialBonus? = null
 )
 
 object ClassRegistry {
@@ -31,7 +40,12 @@ object ClassRegistry {
             damage = 28,
             attackRange = 105f,
             attackCooldownMs = 650,
-            attackType = AttackType.MELEE
+            attackType = AttackType.MELEE,
+            special = SpecialBonus(
+                type = SpecialType.SPEED,
+                perLevel = 12f,
+                label = "скорость передвижения"
+            )
         ),
         GameClass(
             id = "archer",
@@ -40,11 +54,16 @@ object ClassRegistry {
             color = 0xFF3FBF6F.toInt(),
             maxHp = 150,
             speed = 230f,
-            damage = 22,
+            damage = 42,
             attackRange = 520f,
             attackCooldownMs = 900,
             attackType = AttackType.RANGED,
-            projectileSpeed = 620f
+            projectileSpeed = 620f,
+            special = SpecialBonus(
+                type = SpecialType.ATTACK_SPEED,
+                perLevel = 50f,
+                label = "мс перезарядки"
+            )
         ),
         GameClass(
             id = "assassin",
@@ -56,7 +75,12 @@ object ClassRegistry {
             damage = 20,
             attackRange = 95f,
             attackCooldownMs = 420,
-            attackType = AttackType.MELEE
+            attackType = AttackType.MELEE,
+            special = SpecialBonus(
+                type = SpecialType.DAMAGE,
+                perLevel = 3f,
+                label = "урон"
+            )
         ),
         GameClass(
             id = "mage",
@@ -65,11 +89,16 @@ object ClassRegistry {
             color = 0xFFFF8A3D.toInt(),
             maxHp = 140,
             speed = 190f,
-            damage = 38,
+            damage = 68,
             attackRange = 460f,
             attackCooldownMs = 1400,
             attackType = AttackType.RANGED,
-            projectileSpeed = 480f
+            projectileSpeed = 480f,
+            special = SpecialBonus(
+                type = SpecialType.HP,
+                perLevel = 18f,
+                label = "запас HP"
+            )
         )
     )
 

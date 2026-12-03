@@ -13,6 +13,9 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
+import com.arenaclash.game.data.AttackType
+import com.arenaclash.game.data.Boss
+import com.arenaclash.game.data.BossRegistry
 import com.arenaclash.game.data.ClassRegistry
 import com.arenaclash.game.data.EquipSlot
 import com.arenaclash.game.data.Equipment
@@ -27,10 +30,14 @@ class MainActivity : Activity() {
 
     private lateinit var profile: PlayerProfile
     private var battleView: GameView? = null
+    private var currentBossId: String? = null
 
     private val darkBg = 0xFF14161F.toInt()
     private val cardBg = 0xFF232739.toInt()
     private val accent = 0xFFE5484D.toInt()
+    private val goldColor = 0xFFFFD166.toInt()
+    private val okColor = 0xFF54D06A.toInt()
+    private val dimColor = 0xFFB8BFDA.toInt()
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -43,6 +50,7 @@ class MainActivity : Activity() {
         if (battle != null) {
             battle.stop()
             battleView = null
+            currentBossId = null
             showMainMenu()
         } else {
             super.onBackPressed()
@@ -127,24 +135,25 @@ class MainActivity : Activity() {
         return tv
     }
 
+    private fun centered(textView: TextView): TextView {
+        textView.gravity = Gravity.CENTER
+        return textView
+    }
+
     private fun showMainMenu() {
+        currentBossId = null
         val layout = rootColumn()
         layout.addView(title("Koch Batle"))
 
-        val gold = label("Золото: ${profile.gold}", 18f, bold = true, color = 0xFFFFD166.toInt())
-        gold.gravity = Gravity.CENTER
-        layout.addView(gold)
+        layout.addView(centered(label("Золото: ${profile.gold}", 18f, bold = true, color = goldColor)))
 
-        layout.addView(label("Выбранный класс: ${profile.selectedClass().name}").apply {
-            gravity = Gravity.CENTER
-        })
+        val gameClass = profile.selectedClass()
+        val stats = Equipment.statsFor(profile, gameClass)
+        layout.addView(centered(label("Класс: ${gameClass.name}")))
+        layout.addView(centered(label("Бонусы: +${stats.damageBonus} урона, +${stats.hpBonus} HP", color = dimColor)))
 
-        val stats = Equipment.statsFor(profile, profile.selectedClassId)
-        layout.addView(label("Бонусы: +${stats.damageBonus} урона, +${stats.hpBonus} HP").apply {
-            gravity = Gravity.CENTER
-        })
-
-        layout.addView(button("В бой!", ::startBattle))
+        layout.addView(button("В бой!") { startBattle() })
+        layout.addView(secondaryButton("Боссы") { showBosses() })
         layout.addView(secondaryButton("Выбор класса") { showClassSelect() })
         layout.addView(secondaryButton("Кузница (улучшения)") { showShop() })
 
@@ -159,7 +168,6 @@ class MainActivity : Activity() {
 
         for (gameClass in ClassRegistry.all) {
             val card = card()
-            card.orientation = LinearLayout.VERTICAL
 
             val nameRow = LinearLayout(this)
             nameRow.orientation = LinearLayout.HORIZONTAL
@@ -177,13 +185,17 @@ class MainActivity : Activity() {
             nameRow.addView(label(gameClass.name, 20f, bold = true))
 
             card.addView(nameRow)
-            card.addView(label(gameClass.description, 14f, color = 0xFFB8BFDA.toInt()))
+            card.addView(label(gameClass.description, 14f, color = dimColor))
             card.addView(label("HP: ${gameClass.maxHp}  •  Урон: ${gameClass.damage}  •  Скорость: ${gameClass.speed.toInt()}", 14f))
-            card.addView(label("Атака: ${if (gameClass.attackType == com.arenaclash.game.data.AttackType.MELEE) "ближний бой" else "дальний бой"}", 14f))
+            card.addView(label("Атака: ${if (gameClass.attackType == AttackType.MELEE) "ближний бой" else "дальний бой"}", 14f))
+            val special = gameClass.special
+            if (special != null) {
+                card.addView(label("Аксессуар: ${special.label}", 14f, color = goldColor))
+            }
 
             val isSelected = profile.selectedClassId == gameClass.id
             card.addView(
-                if (isSelected) label("Выбран", 15f, bold = true, color = 0xFF54D06A.toInt()).apply {
+                if (isSelected) label("Выбран", 15f, bold = true, color = okColor).apply {
                     setPadding(0, dp(8), 0, 0)
                 }
                 else secondaryButton("Выбрать") {
@@ -207,34 +219,32 @@ class MainActivity : Activity() {
         val layout = rootColumn()
         layout.addView(title("Кузница"))
 
-        val gold = label("Золото: ${profile.gold}", 18f, bold = true, color = 0xFFFFD166.toInt())
-        gold.gravity = Gravity.CENTER
-        layout.addView(gold)
-
-        layout.addView(label("Улучшения для класса «${profile.selectedClass().name}»").apply {
-            gravity = Gravity.CENTER
-        })
+        val gameClass = profile.selectedClass()
+        layout.addView(centered(label("Золото: ${profile.gold}", 18f, bold = true, color = goldColor)))
+        layout.addView(centered(label("Улучшения для класса «${gameClass.name}»", color = dimColor)))
 
         for (slot in EquipSlot.values()) {
-            val level = profile.upgradeLevel(profile.selectedClassId, slot)
+            val level = profile.upgradeLevel(gameClass.id, slot)
             val cost = Equipment.upgradeCost(level)
-            val bonus = Equipment.bonusFor(slot, level)
-            val nextBonus = Equipment.bonusFor(slot, level + 1)
 
             val card = card()
             card.addView(label(slot.title, 20f, bold = true))
             card.addView(label("Уровень: $level / ${Equipment.MAX_LEVEL}", 15f))
-            card.addView(label("Текущий бонус: +$bonus", 15f))
+            card.addView(label("Текущий бонус: ${Equipment.bonusText(gameClass, slot, level)}", 15f))
 
             if (level >= Equipment.MAX_LEVEL) {
-                card.addView(label("Максимальный уровень!", 15f, bold = true, color = 0xFF54D06A.toInt()).apply {
+                card.addView(label("Максимальный уровень!", 15f, bold = true, color = okColor).apply {
                     setPadding(0, dp(8), 0, 0)
                 })
             } else {
-                card.addView(label("Следующий уровень: +$nextBonus", 15f, color = 0xFFB8BFDA.toInt()))
+                card.addView(label(
+                    "Следующий уровень: ${Equipment.bonusText(gameClass, slot, level + 1)}",
+                    15f,
+                    color = dimColor
+                ))
                 card.addView(
                     button("Улучшить — $cost зол.") {
-                        if (profile.buyUpgrade(profile.selectedClassId, slot)) {
+                        if (profile.buyUpgrade(gameClass.id, slot)) {
                             SaveState.save(this, profile)
                             showShop()
                         } else {
@@ -252,17 +262,81 @@ class MainActivity : Activity() {
         setScreen(scroll)
     }
 
-    private fun startBattle() {
-        val playerClass: GameClass = profile.selectedClass()
-        val playerStats: EquipmentStats = Equipment.statsFor(profile, playerClass.id)
+    private fun showBosses() {
+        val scroll = ScrollView(this)
+        scroll.setBackgroundColor(darkBg)
+        val layout = rootColumn()
+        layout.addView(title("Боссы"))
 
-        val enemyClass = ClassRegistry.all.filter { it.id != playerClass.id }.random()
+        layout.addView(centered(label("Золото: ${profile.gold}", 18f, bold = true, color = goldColor)))
+        layout.addView(centered(label("Боссы опаснее обычных соперников, зато платят намного больше", 14f, color = dimColor)))
+
+        for (boss in BossRegistry.all) {
+            layout.addView(bossCard(boss))
+        }
+
+        layout.addView(secondaryButton("Назад") { showMainMenu() })
+        scroll.addView(layout)
+        setScreen(scroll)
+    }
+
+    private fun bossCard(boss: Boss): LinearLayout {
+        val card = card()
+
+        val nameRow = LinearLayout(this)
+        nameRow.orientation = LinearLayout.HORIZONTAL
+        nameRow.gravity = Gravity.CENTER_VERTICAL
+
+        val dot = View(this)
+        dot.layoutParams = LinearLayout.LayoutParams(dp(18), dp(18)).apply {
+            setMargins(0, 0, dp(10), 0)
+        }
+        dot.background = GradientDrawable().apply {
+            shape = GradientDrawable.OVAL
+            setColor(boss.color)
+        }
+        nameRow.addView(dot)
+        nameRow.addView(label(boss.name, 20f, bold = true))
+
+        if (profile.hasDefeatedBoss(boss.id)) {
+            nameRow.addView(label("  Побеждён ✓", 14f, bold = true, color = okColor))
+        }
+
+        card.addView(nameRow)
+        card.addView(label(boss.description, 14f, color = dimColor))
+
+        val base = ClassRegistry.byId(boss.baseClassId)
+        card.addView(label("Класс: ${base.name}", 14f))
+        card.addView(label(
+            "HP: ×${boss.hpMultiplier}  •  Урон: ×${boss.damageMultiplier}  •  Скорость: ×${boss.speedMultiplier}",
+            14f
+        ))
+        card.addView(label("Награда за победу: ${boss.reward} зол.", 15f, bold = true, color = goldColor))
+
+        card.addView(
+            button("Вызвать на бой") { startBattle(boss.id) }
+        )
+        return card
+    }
+
+    private fun startBattle(bossId: String? = null) {
+        val playerClass: GameClass = profile.selectedClass()
+        val playerStats: EquipmentStats = Equipment.statsFor(profile, playerClass)
+        currentBossId = bossId
+
+        val boss = bossId?.let { BossRegistry.byId(it) }
+        val enemyClass = if (boss != null) {
+            ClassRegistry.byId(boss.baseClassId)
+        } else {
+            ClassRegistry.all.filter { it.id != playerClass.id }.random()
+        }
 
         val view = GameView(
             context = this,
             playerClassId = playerClass.id,
             playerStats = playerStats,
-            enemyClassId = enemyClass.id
+            enemyClassId = enemyClass.id,
+            boss = boss
         ) { result -> onBattleFinished(result) }
 
         battleView = view
@@ -272,11 +346,23 @@ class MainActivity : Activity() {
 
     private fun onBattleFinished(result: BattleResult) {
         battleView = null
-        val reward = when (result) {
-            BattleResult.WIN -> Equipment.rewardForWin(winStreak = 0)
-            BattleResult.LOSE -> Equipment.REWARD_FOR_LOSS
-            BattleResult.DRAW -> Equipment.REWARD_FOR_DRAW
+
+        val boss = currentBossId?.let { BossRegistry.byId(it) }
+        currentBossId = null
+
+        val reward = when {
+            boss != null && result == BattleResult.WIN -> boss.reward
+            boss != null && result == BattleResult.DRAW -> Equipment.REWARD_FOR_DRAW
+            boss != null -> Equipment.REWARD_FOR_BOSS_LOSS
+            result == BattleResult.WIN -> Equipment.rewardForWin(winStreak = 0)
+            result == BattleResult.DRAW -> Equipment.REWARD_FOR_DRAW
+            else -> Equipment.REWARD_FOR_LOSS
         }
+
+        if (boss != null && result == BattleResult.WIN) {
+            profile.defeatBoss(boss.id)
+        }
+
         profile.addGold(reward)
         SaveState.save(this, profile)
         Toast.makeText(this, "Награда: $reward зол.", Toast.LENGTH_LONG).show()
