@@ -129,7 +129,7 @@ class MainActivity : Activity() {
 
     private fun showMainMenu() {
         val layout = rootColumn()
-        layout.addView(title("Арена Классов"))
+        layout.addView(title("Koch Batle"))
 
         val gold = label("Золото: ${profile.gold}", 18f, bold = true, color = 0xFFFFD166.toInt())
         gold.gravity = Gravity.CENTER

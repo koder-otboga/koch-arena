@@ -37,17 +37,17 @@ jobs:
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
-          name: arena-clash-debug-apk
+          name: koch-batle-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
 
       - name: Update APK in releases folder
         run: |
           mkdir -p releases
-          cp app/build/outputs/apk/debug/app-debug.apk releases/arena-clash-latest-debug.apk
+          cp app/build/outputs/apk/debug/app-debug.apk releases/koch-batle-latest-debug.apk
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add releases/arena-clash-latest-debug.apk
-          if git diff --cached --quiet releases/arena-clash-latest-debug.apk; then
+          git add releases/koch-batle-latest-debug.apk
+          if git diff --cached --quiet releases/koch-batle-latest-debug.apk; then
             echo "APK unchanged, skipping commit"
           else
             git commit -m "Update latest APK [skip ci]"
