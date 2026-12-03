@@ -1,17 +1,22 @@
 package com.arenaclash.game.game
 
 import android.app.Activity
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
 import android.graphics.Paint
+import android.graphics.Path
 import android.graphics.RectF
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
+import com.arenaclash.game.data.Appearance
 import com.arenaclash.game.data.AttackType
 import com.arenaclash.game.data.Boss
 import com.arenaclash.game.data.ClassRegistry
 import com.arenaclash.game.data.EquipmentStats
+import java.io.File
 import kotlin.math.min
 
 enum class BattleResult { WIN, LOSE, DRAW }
@@ -99,6 +104,18 @@ class GameView(
         strokeWidth = 10f
         color = Color.WHITE
     }
+    private val photoPaint = Paint(Paint.FILTER_BITMAP_FLAG)
+    private val photoRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 5f
+        color = Color.WHITE
+    }
+    private val playerPhoto: Bitmap? = loadPlayerPhoto()
+
+    private fun loadPlayerPhoto(): Bitmap? = runCatching {
+        val file = File(context.filesDir, Appearance.FILE_NAME)
+        if (file.exists()) BitmapFactory.decodeFile(file.absolutePath) else null
+    }.getOrNull()
 
     init {
         holder.addCallback(this)
@@ -223,14 +240,42 @@ class GameView(
             return
         }
 
-        paint.color = if (fighter.hitFlashLeft > 0f) flashPaint.color else (fighter.colorOverride ?: fighter.gameClass.color)
-        canvas.drawCircle(fighter.x, fighter.y, fighter.radius, paint)
+        val photo = if (fighter.isPlayer) playerPhoto else null
+        if (photo != null) {
+            canvas.save()
+            val clip = Path().apply {
+                addCircle(fighter.x, fighter.y, fighter.radius, Path.Direction.CCW)
+            }
+            canvas.clipPath(clip)
+            canvas.drawBitmap(
+                photo,
+                null,
+                RectF(
+                    fighter.x - fighter.radius,
+                    fighter.y - fighter.radius,
+                    fighter.x + fighter.radius,
+                    fighter.y + fighter.radius
+                ),
+                photoPaint
+            )
+            canvas.restore()
+            if (fighter.hitFlashLeft > 0f) {
+                paint.color = flashPaint.color
+                paint.alpha = 130
+                canvas.drawCircle(fighter.x, fighter.y, fighter.radius, paint)
+                paint.alpha = 255
+            }
+            canvas.drawCircle(fighter.x, fighter.y, fighter.radius, photoRingPaint)
+        } else {
+            paint.color = if (fighter.hitFlashLeft > 0f) flashPaint.color else (fighter.colorOverride ?: fighter.gameClass.color)
+            canvas.drawCircle(fighter.x, fighter.y, fighter.radius, paint)
 
-        paint.color = if (fighter.hitFlashLeft > 0f) flashPaint.color else Color.BLACK
-        val eyeR = 5f
-        val ex = (fighter.x + kotlin.math.cos(fighter.facingAngle).toFloat() * fighter.radius * 0.55f)
-        val ey = (fighter.y + kotlin.math.sin(fighter.facingAngle).toFloat() * fighter.radius * 0.55f)
-        canvas.drawCircle(ex, ey, eyeR, paint)
+            paint.color = if (fighter.hitFlashLeft > 0f) flashPaint.color else Color.BLACK
+            val eyeR = 5f
+            val ex = (fighter.x + kotlin.math.cos(fighter.facingAngle).toFloat() * fighter.radius * 0.55f)
+            val ey = (fighter.y + kotlin.math.sin(fighter.facingAngle).toFloat() * fighter.radius * 0.55f)
+            canvas.drawCircle(ex, ey, eyeR, paint)
+        }
 
         if (fighter.attackAnimLeft > 0f && fighter.gameClass.attackType == AttackType.MELEE) {
             slashPaint.color = Color.WHITE

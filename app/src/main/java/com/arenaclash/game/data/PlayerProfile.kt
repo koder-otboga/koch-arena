@@ -7,9 +7,17 @@ import org.json.JSONObject
 class PlayerProfile private constructor(
     var gold: Int,
     var selectedClassId: String,
+    var xp: Int,
+    var campaignCompleted: Int,
     private val upgrades: MutableMap<String, Int>,
     val defeatedBosses: MutableSet<String>
 ) {
+    val levelProgress: LevelProgress
+        get() = LevelProgress(xp)
+
+    fun addXp(amount: Int) {
+        xp = (xp + amount).coerceAtLeast(0)
+    }
     fun upgradeKey(classId: String, slot: EquipSlot): String = "$classId:${slot.name}"
 
     fun upgradeLevel(classId: String, slot: EquipSlot): Int = upgrades[upgradeKey(classId, slot)] ?: 0
@@ -35,6 +43,12 @@ class PlayerProfile private constructor(
         gold = (gold + amount).coerceAtLeast(0)
     }
 
+    fun campaignStageUnlocked(index: Int): Boolean = Campaign.isUnlocked(index, campaignCompleted)
+
+    fun completeCampaignStage(index: Int) {
+        if (index == campaignCompleted) campaignCompleted++
+    }
+
     fun hasDefeatedBoss(bossId: String): Boolean = bossId in defeatedBosses
 
     fun defeatBoss(bossId: String) {
@@ -53,6 +67,8 @@ class PlayerProfile private constructor(
         val bosses = JSONArray()
         for (bossId in defeatedBosses) bosses.put(bossId)
         obj.put("defeatedBosses", bosses)
+        obj.put("xp", xp)
+        obj.put("campaignCompleted", campaignCompleted)
         return obj.toString()
     }
 
@@ -68,6 +84,8 @@ class PlayerProfile private constructor(
             return PlayerProfile(
                 gold = obj.optInt("gold", 0),
                 selectedClassId = obj.optString("selectedClassId", ClassRegistry.default().id),
+                xp = obj.optInt("xp", 0),
+                campaignCompleted = obj.optInt("campaignCompleted", 0),
                 upgrades = upgrades,
                 defeatedBosses = bosses
             )
@@ -76,6 +94,8 @@ class PlayerProfile private constructor(
         fun fresh(): PlayerProfile = PlayerProfile(
             gold = 150,
             selectedClassId = ClassRegistry.default().id,
+            xp = 0,
+            campaignCompleted = 0,
             upgrades = LinkedHashMap(),
             defeatedBosses = LinkedHashSet()
         )
