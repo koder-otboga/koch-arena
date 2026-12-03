@@ -193,7 +193,7 @@ class MainActivity : Activity() {
         currentBossId = null
         currentStageIndex = null
         val layout = rootColumn()
-        layout.addView(title("Koch Batle"))
+        layout.addView(title("Koch Batlle"))
 
         layout.addView(centered(label("Золото: ${profile.gold}", 18f, bold = true, color = goldColor)))
         layout.addView(centered(label(profile.levelProgress.progressText(), 16f, bold = true)))
