@@ -5,9 +5,13 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
+import android.graphics.RadialGradient
 import android.graphics.RectF
+import android.graphics.Shader
+import android.graphics.Typeface
 import android.view.MotionEvent
 import android.view.SurfaceHolder
 import android.view.SurfaceView
@@ -17,7 +21,10 @@ import com.arenaclash.game.data.Boss
 import com.arenaclash.game.data.ClassRegistry
 import com.arenaclash.game.data.EquipmentStats
 import java.io.File
+import kotlin.math.cos
 import kotlin.math.min
+import kotlin.math.sin
+import kotlin.random.Random
 
 enum class BattleResult { WIN, LOSE, DRAW }
 
@@ -50,6 +57,7 @@ class GameView(
     private var attackButton = RectF()
     private var attackPointerId = -1
     private var wantAttack = false
+    private var attackButtonPressed = false
 
     private var scale = 1f
     private var offsetX = 0f
@@ -63,53 +71,121 @@ class GameView(
     private var pendingResult: BattleResult? = null
     private val finishCallback = onFinished
 
+    // Эффекты
+    private val particles = mutableListOf<Particle>()
+    private val floatTexts = mutableListOf<FloatText>()
+    private var prevPlayerHp = world.player.hp
+    private var prevEnemyHp = world.enemy.hp
+    private val random = Random(System.currentTimeMillis())
+
+    private class Particle(
+        var x: Float,
+        var y: Float,
+        var vx: Float,
+        var vy: Float,
+        var life: Float,
+        val maxLife: Float,
+        val color: Int,
+        val radius: Float
+    )
+
+    private class FloatText(
+        var x: Float,
+        var y: Float,
+        val text: String,
+        val color: Int,
+        var life: Float = 0.9f
+    )
+
+    // ==== Краски ====
     private val paint = Paint(Paint.ANTI_ALIAS_FLAG)
+    private val arenaFillPaint = Paint().apply {
+        shader = LinearGradient(
+            0f, 0f, ClassRegistry.ARENA_WIDTH, ClassRegistry.ARENA_HEIGHT,
+            0xFF2C3250.toInt(), 0xFF1B1F30.toInt(), Shader.TileMode.CLAMP
+        )
+    }
     private val arenaBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 6f
-        color = 0xFF565F7A.toInt()
+        strokeWidth = 8f
+        color = 0xFF59629A.toInt()
     }
-    private val arenaFillPaint = Paint().apply { color = 0xFF232739.toInt() }
-    private val obstaclePaint = Paint().apply { color = 0xFF3A415C.toInt() }
-    private val backgroundPaint = Paint().apply { color = 0xFF14161F.toInt() }
-    private val hpBackPaint = Paint().apply { color = 0xFF55151B.toInt() }
-    private val hpFillPaint = Paint().apply { color = 0xFF54D06A.toInt() }
+    private val gridPaint = Paint().apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 2f
+        color = 0x12FFFFFF
+    }
+    private val vignettePaint = Paint().apply {
+        shader = RadialGradient(
+            ClassRegistry.ARENA_WIDTH / 2f, ClassRegistry.ARENA_HEIGHT / 2f,
+            ClassRegistry.ARENA_HEIGHT * 0.75f,
+            intArrayOf(0x00000000, 0x42000000.toInt()),
+            floatArrayOf(0.55f, 1f), Shader.TileMode.CLAMP
+        )
+    }
+    private val obstacleFillPaint = Paint().apply {
+        shader = LinearGradient(
+            0f, 0f, 0f, 1f,
+            0xFF454E78.toInt(), 0xFF2B3150.toInt(), Shader.TileMode.CLAMP
+        )
+    }
+    private val obstacleBorderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.STROKE
+        strokeWidth = 4f
+        color = 0xFF6A74AC.toInt()
+    }
+    private val shadowPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x46000000 }
+    private val backgroundPaint = Paint().apply { color = 0xFF0F1119.toInt() }
     private val textPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textSize = 42f
         textAlign = Paint.Align.CENTER
+        typeface = Typeface.DEFAULT_BOLD
+    }
+    private val namePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        color = 0xF2FFFFFF.toInt()
+        textSize = 30f
+        textAlign = Paint.Align.CENTER
+        typeface = Typeface.DEFAULT_BOLD
     }
     private val hudTextPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         color = Color.WHITE
         textSize = 34f
+        typeface = Typeface.DEFAULT_BOLD
     }
+    private val panelPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x730D101C.toInt() }
+    private val hpBackPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xE6121522.toInt() }
+    private val hpFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val joystickPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 5f
-        color = 0x66FFFFFF
+        strokeWidth = 6f
+        color = 0x59FFFFFF
     }
-    private val knobPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x99FFFFFF.toInt() }
-    private val buttonPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0x66E5484D
-        style = Paint.Style.FILL
+    private val joystickFillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0x1AFFFFFF }
+    private val knobPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        shader = RadialGradient(0f, 0f, 55f, intArrayOf(0xFFFFFFFF.toInt(), 0xAABFC8E8.toInt()), floatArrayOf(0f, 1f), Shader.TileMode.CLAMP)
     }
+    private val buttonFillPaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val buttonEdgePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
-        color = 0xFFE5484D.toInt()
+        color = 0xFFF26B6F.toInt()
         style = Paint.Style.STROKE
-        strokeWidth = 5f
+        strokeWidth = 7f
     }
-    private val flashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFFFCC.toInt() }
+    private val flashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply { color = 0xFFFFF3C4.toInt() }
     private val slashPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 10f
+        strokeWidth = 12f
+        strokeCap = Paint.Cap.ROUND
         color = Color.WHITE
     }
+    private val overlayPaint = Paint().apply { color = 0xB30D0F17.toInt() }
     private val photoPaint = Paint(Paint.FILTER_BITMAP_FLAG)
     private val photoRingPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.STROKE
-        strokeWidth = 5f
-        color = Color.WHITE
+        strokeWidth = 6f
+        color = 0xFFFFC94D.toInt()
     }
+    private val particlePaint = Paint(Paint.ANTI_ALIAS_FLAG)
     private val playerPhoto: Bitmap? = loadPlayerPhoto()
 
     private fun loadPlayerPhoto(): Bitmap? = runCatching {
@@ -165,6 +241,8 @@ class GameView(
     private fun update(dt: Float) {
         if (resultDelivered) return
 
+        updateEffects(dt)
+
         if (world.isOver) {
             if (resultCountdown < 0f) {
                 pendingResult = when {
@@ -172,6 +250,7 @@ class GameView(
                     !world.player.alive -> BattleResult.LOSE
                     else -> BattleResult.DRAW
                 }
+                spawnDeathEffects()
                 resultCountdown = 2f
             } else {
                 resultCountdown -= dt
@@ -188,7 +267,86 @@ class GameView(
         val moveX = if (joyActive) joystick.dirX else 0f
         val moveY = if (joyActive) joystick.dirY else 0f
         world.update(dt, moveX, moveY, wantAttack, faceTowardEnemyWhenIdle = true)
+
+        detectDamage()
     }
+
+    private fun detectDamage() {
+        checkHpDrop(world.player, prevPlayerHp, playerClass.color, "Вы")
+        checkHpDrop(world.enemy, prevEnemyHp, fighterColor(world.enemy), boss?.name ?: "Соперник")
+        prevPlayerHp = world.player.hp
+        prevEnemyHp = world.enemy.hp
+    }
+
+    private fun checkHpDrop(fighter: Fighter, prevHp: Int, color: Int, name: String) {
+        if (fighter.hp >= prevHp) return
+        val damage = prevHp - fighter.hp
+        val side = if (fighter.isPlayer) -1f else 1f
+        floatTexts.add(
+            FloatText(
+                x = fighter.x + side * fighter.radius * 0.4f,
+                y = fighter.y - fighter.radius - 14f,
+                text = "-$damage",
+                color = 0xFFFF5A5A.toInt()
+            )
+        )
+        spawnSparks(fighter.x, fighter.y, color, count = 8)
+    }
+
+    private fun spawnDeathEffects() {
+        if (!world.player.alive) {
+            spawnSparks(world.player.x, world.player.y, playerClass.color, count = 26)
+            floatTexts.add(FloatText(world.player.x, world.player.y - 60f, "☠", 0xFFFFFFFF.toInt(), life = 1.4f))
+        }
+        if (!world.enemy.alive) {
+            spawnSparks(world.enemy.x, world.enemy.y, fighterColor(world.enemy), count = 26)
+            floatTexts.add(FloatText(world.enemy.x, world.enemy.y - 60f, "☠", 0xFFFFFFFF.toInt(), life = 1.4f))
+        }
+    }
+
+    private fun spawnSparks(x: Float, y: Float, color: Int, count: Int) {
+        for (i in 0 until count) {
+            val angle = random.nextFloat() * 2f * Math.PI.toFloat()
+            val speed = 60f + random.nextFloat() * 220f
+            particles.add(
+                Particle(
+                    x = x, y = y,
+                    vx = cos(angle) * speed,
+                    vy = sin(angle) * speed,
+                    life = 0.35f + random.nextFloat() * 0.4f,
+                    maxLife = 0.75f,
+                    color = color,
+                    radius = 4f + random.nextFloat() * 5f
+                )
+            )
+        }
+    }
+
+    private fun updateEffects(dt: Float) {
+        val iter = particles.iterator()
+        while (iter.hasNext()) {
+            val p = iter.next()
+            p.life -= dt
+            if (p.life <= 0f) {
+                iter.remove()
+                continue
+            }
+            p.x += p.vx * dt
+            p.y += p.vy * dt
+            p.vx *= 0.92f
+            p.vy *= 0.92f
+        }
+        val textIter = floatTexts.iterator()
+        while (textIter.hasNext()) {
+            val t = textIter.next()
+            t.life -= dt
+            t.y -= 70f * dt
+            if (t.life <= 0f) textIter.remove()
+        }
+    }
+
+    private fun fighterColor(fighter: Fighter): Int =
+        fighter.colorOverride ?: fighter.gameClass.color
 
     private fun render(canvas: Canvas) {
         val viewW = width.toFloat()
@@ -204,41 +362,80 @@ class GameView(
         canvas.translate(offsetX, offsetY)
         canvas.scale(scale, scale)
 
-        canvas.drawRect(0f, 0f, world.arenaWidth, world.arenaHeight, arenaFillPaint)
-        canvas.drawRect(0f, 0f, world.arenaWidth, world.arenaHeight, arenaBorderPaint)
+        // Арена
+        paint.isAntiAlias = true
+        canvas.drawRoundRect(0f, 0f, world.arenaWidth, world.arenaHeight, 36f, 36f, arenaFillPaint)
+        drawGrid(canvas)
+        canvas.drawRoundRect(0f, 0f, world.arenaWidth, world.arenaHeight, 36f, 36f, arenaBorderPaint)
 
         for (obstacle in world.obstacles) {
-            canvas.drawRect(obstacle.left, obstacle.top, obstacle.right, obstacle.bottom, obstaclePaint)
+            drawObstacle(canvas, obstacle)
         }
 
-        drawProjectile(canvas)
+        drawProjectiles(canvas)
+        drawEffects(canvas)
 
         drawFighter(canvas, world.enemy, boss?.name ?: "Соперник")
         drawFighter(canvas, world.player, "Вы")
+
+        canvas.drawRoundRect(0f, 0f, world.arenaWidth, world.arenaHeight, 36f, 36f, vignettePaint)
 
         canvas.restore()
 
         drawHud(canvas)
         drawControls(canvas)
+        drawResultOverlay(canvas, viewW, viewH)
+    }
 
-        pendingResult?.let { result ->
-            val text = when (result) {
-                BattleResult.WIN -> "ПОБЕДА!"
-                BattleResult.LOSE -> "ПОРАЖЕНИЕ"
-                BattleResult.DRAW -> "НИЧЬЯ"
-            }
-            textPaint.textSize = 96f
-            canvas.drawText(text, viewW / 2f, viewH / 2f, textPaint)
-            textPaint.textSize = 42f
+    private fun drawGrid(canvas: Canvas) {
+        val step = 125f
+        var x = step
+        while (x < world.arenaWidth) {
+            canvas.drawLine(x, 0f, x, world.arenaHeight, gridPaint)
+            x += step
+        }
+        var y = step
+        while (y < world.arenaHeight) {
+            canvas.drawLine(0f, y, world.arenaWidth, y, gridPaint)
+            y += step
         }
     }
 
+    private fun drawObstacle(canvas: Canvas, obstacle: Obstacle) {
+        obstacleFillPaint.shader = LinearGradient(
+            0f, obstacle.top, 0f, obstacle.bottom,
+            0xFF4A5482.toInt(), 0xFF2A3050.toInt(), Shader.TileMode.CLAMP
+        )
+        val r = 22f
+        canvas.drawRect(
+            obstacle.left + 8f, obstacle.bottom + 2f,
+            obstacle.right + 8f, obstacle.bottom + 14f, shadowPaint
+        )
+        canvas.drawRoundRect(
+            obstacle.left, obstacle.top, obstacle.right, obstacle.bottom, r, r, obstacleFillPaint
+        )
+        canvas.drawRoundRect(
+            obstacle.left, obstacle.top, obstacle.right, obstacle.bottom, r, r, obstacleBorderPaint
+        )
+    }
+
     private fun drawFighter(canvas: Canvas, fighter: Fighter, label: String) {
+        val color = fighterColor(fighter)
+
         if (!fighter.alive) {
-            paint.color = 0xFF3A3F52.toInt()
+            shadowPaint.alpha = 0x46
+            canvas.drawCircle(fighter.x + 4f, fighter.y + 8f, fighter.radius, shadowPaint)
+            paint.color = 0xFF333A55.toInt()
             canvas.drawCircle(fighter.x, fighter.y, fighter.radius, paint)
+            namePaint.color = 0xFF6E7590.toInt()
+            canvas.drawText(label, fighter.x, fighter.y - fighter.radius - 42f, namePaint)
+            namePaint.color = 0xF2FFFFFF.toInt()
             return
         }
+
+        // Тень под бойцом
+        shadowPaint.alpha = 0x46
+        canvas.drawCircle(fighter.x + 5f, fighter.y + 10f, fighter.radius * 0.95f, shadowPaint)
 
         val photo = if (fighter.isPlayer) playerPhoto else null
         if (photo != null) {
@@ -267,18 +464,56 @@ class GameView(
             }
             canvas.drawCircle(fighter.x, fighter.y, fighter.radius, photoRingPaint)
         } else {
-            paint.color = if (fighter.hitFlashLeft > 0f) flashPaint.color else (fighter.colorOverride ?: fighter.gameClass.color)
+            // Объёмный корпус: градиент от светлого к базовому цвету
+            paint.shader = RadialGradient(
+                fighter.x - fighter.radius * 0.35f,
+                fighter.y - fighter.radius * 0.4f,
+                fighter.radius * 1.7f,
+                intArrayOf(lighten(color, 0.55f), color, darken(color, 0.35f)),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
             canvas.drawCircle(fighter.x, fighter.y, fighter.radius, paint)
+            paint.shader = null
 
-            paint.color = if (fighter.hitFlashLeft > 0f) flashPaint.color else Color.BLACK
-            val eyeR = 5f
-            val ex = (fighter.x + kotlin.math.cos(fighter.facingAngle).toFloat() * fighter.radius * 0.55f)
-            val ey = (fighter.y + kotlin.math.sin(fighter.facingAngle).toFloat() * fighter.radius * 0.55f)
-            canvas.drawCircle(ex, ey, eyeR, paint)
+            if (fighter.hitFlashLeft > 0f) {
+                paint.color = flashPaint.color
+                paint.alpha = 150
+                canvas.drawCircle(fighter.x, fighter.y, fighter.radius, paint)
+                paint.alpha = 255
+            }
+
+            // Контур
+            paint.style = Paint.Style.STROKE
+            paint.strokeWidth = 4f
+            paint.color = darken(color, 0.55f)
+            canvas.drawCircle(fighter.x, fighter.y, fighter.radius, paint)
+            paint.style = Paint.Style.FILL
+
+            // Глаза по направлению взгляда
+            if (fighter.hitFlashLeft <= 0f) {
+                paint.color = Color.WHITE
+                val fx = cos(fighter.facingAngle).toFloat()
+                val fy = sin(fighter.facingAngle).toFloat()
+                val px = -fy
+                val py = fx
+                val ex = fighter.x + fx * fighter.radius * 0.45f
+                val ey = fighter.y + fy * fighter.radius * 0.45f
+                val eyeOffset = fighter.radius * 0.32f
+                val eyeR = if (fighter.radius > 45f) 7f else 5f
+                canvas.drawCircle(ex + px * eyeOffset, ey + py * eyeOffset, eyeR, paint)
+                canvas.drawCircle(ex - px * eyeOffset, ey - py * eyeOffset, eyeR, paint)
+                paint.color = 0xFF14161F.toInt()
+                val pupil = eyeR * 0.5f
+                canvas.drawCircle(ex + fx * 2f + px * eyeOffset, ey + fy * 2f + py * eyeOffset, pupil, paint)
+                canvas.drawCircle(ex + fx * 2f - px * eyeOffset, ey + fy * 2f - py * eyeOffset, pupil, paint)
+            }
         }
 
+        // Анимация атаки
         if (fighter.attackAnimLeft > 0f && fighter.gameClass.attackType == AttackType.MELEE) {
-            slashPaint.color = Color.WHITE
+            val progress = fighter.attackAnimLeft / 0.25f
+            slashPaint.alpha = (190 * progress.coerceIn(0f, 1f)).toInt().coerceIn(0, 255)
             val reach = fighter.gameClass.attackRange
             canvas.drawArc(
                 fighter.x - reach, fighter.y - reach,
@@ -286,38 +521,153 @@ class GameView(
                 Math.toDegrees(fighter.facingAngle).toFloat() - 40f,
                 80f, false, slashPaint
             )
+            slashPaint.alpha = 255
+        } else if (fighter.attackAnimLeft > 0f && fighter.gameClass.attackType == AttackType.RANGED) {
+            // Вспышка выстрела
+            val fx = cos(fighter.facingAngle).toFloat()
+            val fy = sin(fighter.facingAngle).toFloat()
+            val flashX = fighter.x + fx * (fighter.radius + 12f)
+            val flashY = fighter.y + fy * (fighter.radius + 12f)
+            paint.color = flashPaint.color
+            paint.alpha = 200
+            canvas.drawCircle(flashX, flashY, 14f, paint)
+            paint.alpha = 255
         }
 
-        val barW = 110f
-        val barH = 12f
-        val barX = fighter.x - barW / 2
-        val barY = fighter.y - fighter.radius - 30f
-        canvas.drawRect(barX, barY, barX + barW, barY + barH, hpBackPaint)
-        val ratio = fighter.hp.toFloat() / fighter.maxHp.toFloat()
-        canvas.drawRect(barX, barY, barX + barW * ratio, barY + barH, hpFillPaint)
-
-        hudTextPaint.textAlign = Paint.Align.CENTER
-        canvas.drawText(label, fighter.x, barY - 10f, hudTextPaint)
+        drawHpBar(canvas, fighter, color)
+        canvas.drawText(label, fighter.x, fighter.y - fighter.radius - 42f, namePaint)
     }
 
-    private fun drawProjectile(canvas: Canvas) {
-        for (p in world.projectiles) {
-            paint.color = p.color
-            canvas.drawCircle(p.x, p.y, p.radius, paint)
+    private fun drawHpBar(canvas: Canvas, fighter: Fighter, color: Int) {
+        val barW = (fighter.radius * 2.6f).coerceAtLeast(110f)
+        val barH = 13f
+        val barX = fighter.x - barW / 2
+        val barY = fighter.y - fighter.radius - 32f
+        val ratio = (fighter.hp.toFloat() / fighter.maxHp.toFloat()).coerceIn(0f, 1f)
+
+        canvas.drawRoundRect(barX, barY, barX + barW, barY + barH, barH / 2, barH / 2, hpBackPaint)
+
+        hpFillPaint.color = hpColor(ratio, baseColor = color)
+        if (ratio > 0f) {
+            val fillW = barW * ratio
+            canvas.drawRoundRect(barX, barY, barX + fillW, barY + barH, barH / 2, barH / 2, hpFillPaint)
         }
+    }
+
+    private fun hpColor(ratio: Float, baseColor: Int): Int = when {
+        ratio > 0.55f -> 0xFF58D878.toInt()
+        ratio > 0.25f -> 0xFFFFC94D.toInt()
+        else -> 0xFFFF5A5A.toInt()
+    }
+
+    private fun drawProjectiles(canvas: Canvas) {
+        for (p in world.projectiles) {
+            // Свечение
+            paint.color = p.color
+            paint.alpha = 70
+            canvas.drawCircle(p.x, p.y, p.radius * 2.4f, paint)
+            paint.alpha = 160
+            canvas.drawCircle(p.x, p.y, p.radius * 1.5f, paint)
+            paint.alpha = 255
+            canvas.drawCircle(p.x, p.y, p.radius, paint)
+            paint.color = Color.WHITE
+            paint.alpha = 220
+            canvas.drawCircle(p.x - p.radius * 0.2f, p.y - p.radius * 0.2f, p.radius * 0.4f, paint)
+            paint.alpha = 255
+        }
+    }
+
+    private fun drawEffects(canvas: Canvas) {
+        for (p in particles) {
+            particlePaint.color = p.color
+            particlePaint.alpha = (255 * (p.life / p.maxLife).coerceIn(0f, 1f)).toInt().coerceIn(0, 255)
+            canvas.drawCircle(p.x, p.y, p.radius, particlePaint)
+        }
+        particlePaint.alpha = 255
+        for (t in floatTexts) {
+            val alpha = (255 * (t.life / 0.9f).coerceIn(0f, 1f)).toInt().coerceIn(0, 255)
+            textPaint.color = t.color
+            textPaint.alpha = alpha
+            textPaint.textSize = 44f
+            canvas.drawText(t.text, t.x, t.y, textPaint)
+        }
+        textPaint.alpha = 255
+        textPaint.textSize = 42f
+        textPaint.color = Color.WHITE
     }
 
     private fun drawHud(canvas: Canvas) {
         val viewW = width.toFloat()
 
-        hudTextPaint.textAlign = Paint.Align.LEFT
-        canvas.drawText("Вы: ${world.player.hp}/${world.player.maxHp}", 24f, 48f, hudTextPaint)
-        hudTextPaint.textAlign = Paint.Align.RIGHT
-        canvas.drawText("${boss?.name ?: "Соперник"}: ${world.enemy.hp}/${world.enemy.maxHp}", viewW - 24f, 48f, hudTextPaint)
+        // Панель игрока
+        drawTopBar(
+            canvas,
+            x = 20f,
+            name = "Вы",
+            fighter = world.player,
+            color = playerClass.color,
+            alignLeft = true,
+            barW = min(viewW * 0.36f, 420f)
+        )
+        // Панель соперника
+        drawTopBar(
+            canvas,
+            x = viewW - 20f,
+            name = boss?.name ?: "Соперник",
+            fighter = world.enemy,
+            color = fighterColor(world.enemy),
+            alignLeft = false,
+            barW = min(viewW * 0.36f, 420f)
+        )
 
-        hudTextPaint.textAlign = Paint.Align.CENTER
+        // Таймер
         val seconds = world.timeLeft.toInt()
-        canvas.drawText("%d:%02d".format(seconds / 60, seconds % 60), viewW / 2f, 48f, hudTextPaint)
+        val timeText = "%d:%02d".format(seconds / 60, seconds % 60)
+        hudTextPaint.textAlign = Paint.Align.CENTER
+        textPaint.textSize = 36f
+        val tw = textPaint.measureText(timeText)
+        val pillW = tw + 56f
+        canvas.drawRoundRect(viewW / 2f - pillW / 2f, 18f, viewW / 2f + pillW / 2f, 78f, 30f, 30f, panelPaint)
+        canvas.drawText(timeText, viewW / 2f, 60f, textPaint)
+        textPaint.textSize = 42f
+    }
+
+    private fun drawTopBar(
+        canvas: Canvas,
+        x: Float,
+        name: String,
+        fighter: Fighter,
+        color: Int,
+        alignLeft: Boolean,
+        barW: Float
+    ) {
+        val barH = 26f
+        val nameY = 52f
+        val barY = 68f
+        val left = if (alignLeft) x else x - barW
+        val right = if (alignLeft) x + barW else x
+
+        val ratio = (fighter.hp.toFloat() / fighter.maxHp.toFloat()).coerceIn(0f, 1f)
+
+        // Фон полоски HP
+        canvas.drawRoundRect(left, barY, right, barY + barH, barH / 2, barH / 2, hpBackPaint)
+        if (ratio > 0f) {
+            hpFillPaint.color = hpColor(ratio, color)
+            val fillW = barW * ratio
+            val fillLeft = if (alignLeft) left else right - fillW
+            val fillRight = if (alignLeft) left + fillW else right
+            canvas.drawRoundRect(fillLeft, barY, fillRight, barY + barH, barH / 2, barH / 2, hpFillPaint)
+        }
+
+        // Имя + HP
+        hudTextPaint.textAlign = if (alignLeft) Paint.Align.LEFT else Paint.Align.RIGHT
+        val labelX = if (alignLeft) left else right
+        val text = "$name  ${fighter.hp}/${fighter.maxHp}"
+        // Тень текста
+        hudTextPaint.alpha = 140
+        canvas.drawText(text, labelX + 2f, nameY + 2f, hudTextPaint)
+        hudTextPaint.alpha = 255
+        canvas.drawText(text, labelX, nameY, hudTextPaint)
     }
 
     private fun drawControls(canvas: Canvas) {
@@ -328,6 +678,7 @@ class GameView(
             joystick.reposition(190f, viewH - 190f)
         }
 
+        canvas.drawCircle(joystick.baseX, joystick.baseY, joystick.baseRadius, joystickFillPaint)
         canvas.drawCircle(joystick.baseX, joystick.baseY, joystick.baseRadius, joystickPaint)
         if (!joystick.isActive) {
             canvas.drawCircle(joystick.baseX, joystick.baseY, joystick.knobRadius, knobPaint)
@@ -337,10 +688,60 @@ class GameView(
 
         val btnR = 95f
         attackButton = RectF(viewW - 24f - btnR * 2, viewH - 24f - btnR * 2, viewW - 24f, viewH - 24f)
-        canvas.drawCircle(attackButton.centerX(), attackButton.centerY(), btnR, buttonPaint)
-        canvas.drawCircle(attackButton.centerX(), attackButton.centerY(), btnR, buttonEdgePaint)
+        val cx = attackButton.centerX()
+        val cy = attackButton.centerY()
+
+        buttonFillPaint.shader = RadialGradient(
+            cx, cy - 20f, btnR * 1.4f,
+            if (attackButtonPressed) {
+                intArrayOf(0xE6FF7A7E.toInt(), 0x99C93A40.toInt())
+            } else {
+                intArrayOf(0xB3E5484D.toInt(), 0x66B2383D.toInt())
+            },
+            floatArrayOf(0f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        canvas.drawCircle(cx, cy, btnR, buttonFillPaint)
+        canvas.drawCircle(cx, cy, btnR, buttonEdgePaint)
         textPaint.textSize = 40f
-        canvas.drawText("АТАКА", attackButton.centerX(), attackButton.centerY() + 14f, textPaint)
+        canvas.drawText("АТАКА", cx, cy + 14f, textPaint)
+        textPaint.textSize = 42f
+    }
+
+    private fun drawResultOverlay(canvas: Canvas, viewW: Float, viewH: Float) {
+        val result = pendingResult ?: return
+
+        canvas.drawRect(0f, 0f, viewW, viewH, overlayPaint)
+
+        val (text, color) = when (result) {
+            BattleResult.WIN -> "ПОБЕДА!" to 0xFF58D878.toInt()
+            BattleResult.LOSE -> "ПОРАЖЕНИЕ" to 0xFFFF5A5A.toInt()
+            BattleResult.DRAW -> "НИЧЬЯ" to 0xFFBFC8E8.toInt()
+        }
+        textPaint.color = color
+        textPaint.textSize = 96f
+        canvas.drawText(text, viewW / 2f, viewH / 2f - 20f, textPaint)
+        textPaint.textSize = 36f
+        textPaint.color = 0xCCFFFFFF.toInt()
+        canvas.drawText("Возвращаемся в меню…", viewW / 2f, viewH / 2f + 50f, textPaint)
+        textPaint.textSize = 42f
+        textPaint.color = Color.WHITE
+    }
+
+    private fun lighten(color: Int, fraction: Float): Int {
+        val r = (color shr 16 and 0xFF)
+        val g = (color shr 8 and 0xFF)
+        val b = (color and 0xFF)
+        val mix = { c: Int -> (c + ((255 - c) * fraction).toInt()).coerceAtMost(255) }
+        return 0xFF000000.toInt() or (mix(r) shl 16) or (mix(g) shl 8) or mix(b)
+    }
+
+    private fun darken(color: Int, fraction: Float): Int {
+        val r = (color shr 16 and 0xFF)
+        val g = (color shr 8 and 0xFF)
+        val b = (color and 0xFF)
+        val mix = { c: Int -> (c * (1f - fraction)).toInt().coerceIn(0, 255) }
+        return 0xFF000000.toInt() or (mix(r) shl 16) or (mix(g) shl 8) or mix(b)
     }
 
     override fun onTouchEvent(event: MotionEvent): Boolean {
@@ -353,6 +754,7 @@ class GameView(
                     if (attackPointerId == -1 && attackButton.contains(x, y)) {
                         attackPointerId = id
                         wantAttack = true
+                        attackButtonPressed = true
                     } else if (joystick.pointerId == -1 && !attackButton.contains(x, y)) {
                         joystick.start(id, x, y)
                     }
@@ -370,12 +772,14 @@ class GameView(
                 if (id == attackPointerId) {
                     attackPointerId = -1
                     wantAttack = false
+                    attackButtonPressed = false
                 }
             }
             MotionEvent.ACTION_CANCEL -> {
                 joystick.stop()
                 attackPointerId = -1
                 wantAttack = false
+                attackButtonPressed = false
             }
         }
         return true
