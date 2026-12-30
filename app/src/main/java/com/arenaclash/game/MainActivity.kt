@@ -430,7 +430,7 @@ class MainActivity : Activity() {
     private fun showMainMenu() {
         currentBossId = null
         currentStageIndex = null
-        val layout = rootColumn()
+        val (scroll, layout) = scrollScreen()
 
         layout.addView(title("Koch Batlle", 34f))
         layout.addView(subtitle("Арена · Боссы · Кампания"))
@@ -459,11 +459,17 @@ class MainActivity : Activity() {
         pad.minimumHeight = dp(4)
         layout.addView(pad)
 
-        layout.addView(rowOf(navButton("🗺 Уровни") { showCampaign() }, navButton("👹 Боссы") { showBosses() }))
-        layout.addView(rowOf(navButton("🧬 Класс") { showClassSelect() }, navButton("🛠 Кузница") { showShop() }))
-        layout.addView(navButton("🎭 Внешность") { showAppearance() })
+        layout.addView(rowOf(
+            navButton("🗺 Уровни\n(кампания)") { showCampaign() },
+            navButton("👹 Боссы") { showBosses() }
+        ))
+        layout.addView(rowOf(
+            navButton("🧬 Сменить\nкласс") { showClassSelect() },
+            navButton("🛠 Улучшить\nснаряжение") { showShop() }
+        ))
+        layout.addView(navButton("🎭 Кастомизация героя") { showAppearance() })
 
-        setScreen(layout)
+        setScreen(scroll)
     }
 
     private fun navButton(text: String, onClick: () -> Unit): Button {
